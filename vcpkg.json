@@ -1,0 +1,8 @@
+{
+    "name": "mytorrent",
+    "dependencies" : [
+	    "boost-asio",
+        "boost-program-options",
+        "openssl"
+    ]
+}
