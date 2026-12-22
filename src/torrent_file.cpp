@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <sstream>
 #include <cstring>
+#include <unordered_set>
 
 namespace torrent {
 
@@ -26,19 +27,35 @@ namespace torrent {
         TorrentFile t_file;
         auto root = bencode::decode(file_content);
 
+        std::unordered_set<std::string_view> seen_urls;
+        auto add_tracker = [&seen_urls, &t_file](const std::string& url) -> bool {
+            if (!url.empty() && seen_urls.insert(url).second) {
+                t_file.announce_list.push_back(url);
+                return true;
+            }
+
+            return false;
+        };
+
         #pragma region 1
         const auto& root_dict = root.as<bencode::Dict>();
-        t_file.announce = root_dict.at("announce").as<bencode::String>();
-        t_file.announce_list.push_back(t_file.announce);
+        if (auto it = root_dict.find("announce"); it != root_dict.end() && it->second.is<bencode::String>()) {
+            t_file.announce = it->second.as<bencode::String>();
+            add_tracker(t_file.announce);
+        }
 
         if (auto it = root_dict.find("announce-list"); it != root_dict.end()) {
             for (const auto& outer : it->second.as<bencode::List>()) {
                 for (const auto& inner : outer.as<bencode::List>()) {
-                    t_file.announce_list.push_back(inner.as<bencode::String>());
+                    add_tracker(inner.as<bencode::String>());
                 }
             }
         }
         #pragma endregion
+
+        if (t_file.announce_list.empty()) {
+            throw std::runtime_error("No trackers found in torrent file");
+        }
 
         #pragma region 2
         const auto& info_val = root_dict.at("info");
@@ -93,6 +110,8 @@ namespace torrent {
             }
         }
         #pragma endregion
+
+
 
         return t_file;
     }

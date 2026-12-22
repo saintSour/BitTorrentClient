@@ -3,6 +3,7 @@
 #include <concepts>
 #include <random>
 #include <boost/asio/experimental/awaitable_operators.hpp>
+#include <boost/asio/experimental/parallel_group.hpp>
 #include <iostream>
 #include <chrono>
 
@@ -92,7 +93,7 @@ namespace torrent {
 
             auto [ec, bytes] = std::get<0>(res);
             if (ec) {
-                throw std::runtime_error("Failed to send datagramm " + ec.what());
+                throw std::runtime_error("Failed to receive packet " + ec.what());
             }
 
             co_return bytes;
@@ -220,20 +221,55 @@ namespace torrent {
         const TorrentFile& t_file,
         const std::array<uint8_t, 20>& peer_id
     ) {
+        auto exec = co_await asio::this_coro::executor;
+
+        auto make_task = [exec, &t_file, &peer_id](const std::string& url) { 
+            return asio::co_spawn(exec, query_udp_tracker(url, t_file, peer_id), asio::deferred); 
+        };
+
+        using TaskType = decltype(make_task(std::declval<std::string>()));
+        std::vector<TaskType> tasks;
+
         std::vector<Peer> all_peers{};
+        std::vector<std::string_view> active_urls;
 
         for (const auto& ann : t_file.announce_list) {
             if (!ann.starts_with("udp://")) {
                 continue;
             }
 
+            active_urls.push_back(ann);
+
+            auto task = make_task(ann);
+            tasks.push_back(std::move(task));
+        }
+
+        if (tasks.empty()) {
+            co_return std::vector<Peer>{};
+        }
+
+        auto par_trackers = asio::experimental::make_parallel_group(std::move(tasks));
+
+        auto [order, exceptions, results] = co_await par_trackers.async_wait(
+            asio::experimental::wait_for_all(),
+            asio::use_awaitable
+        );
+
+        for (size_t i = 0; i < results.size(); ++i) {
             try {
-                auto res = co_await query_udp_tracker(ann, t_file, peer_id);
-                all_peers.insert(all_peers.end(), res.begin(), res.end());
-            } catch (const std::exception& e) {
-                std::cerr << e.what() << '\n';
+                if (exceptions[i]) {
+                    //Maybe rethrow exception?
+                    std::rethrow_exception(exceptions[i]);
+                }
+
+                all_peers.insert(all_peers.end(), results[i].begin(), results[i].end());
+            } catch (const std::exception& ex) {
+                std::cout << active_urls[i] << ": " << ex.what() << std::endl;
+            } catch (...) {
+                std::cout << "UNDEFINED EXCEPTION" << std::endl;
             }
         }
+
 //////////////////////////////////////////////////////////////
         std::ranges::sort(all_peers);
         auto [first, last] = std::ranges::unique(all_peers); 
