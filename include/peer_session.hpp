@@ -38,6 +38,8 @@ namespace torrent
 
         boost::asio::awaitable<std::optional<Block>> read_message();
 
+        boost::asio::awaitable<void> prepare();
+
     public:
         boost::asio::awaitable<void> send_interested();
 

@@ -30,6 +30,14 @@ namespace torrent
         }
     }
 
+    asio::awaitable<void> PeerSession::prepare() {
+        co_await send_interested();
+
+        while (peer_choking) {
+            co_await read_message();
+        }
+    }
+
     asio::awaitable<void> PeerSession::connect_and_handshake(const Peer& peer) {
         asio::ip::tcp::endpoint endpoint(asio::ip::make_address(peer.ip), peer.port);
 
@@ -274,6 +282,8 @@ namespace torrent
         PeerSession session(exec, t_file, peer_id);
 
         co_await session.connect_and_handshake(peer);
+
+        co_await session.prepare();
 
         co_return session;
     }
