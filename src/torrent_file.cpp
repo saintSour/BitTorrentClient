@@ -69,8 +69,12 @@ namespace torrent {
         #pragma region 3
         const auto& info_dict = info_val.as<bencode::Dict>();
         t_file.name = info_dict.at("name").as<bencode::String>();
-        t_file.piece_length = info_dict.at("piece length").as<bencode::Integer>();
-        #pragma endregion
+        auto piece_length = info_dict.at("piece length").as<bencode::Integer>();
+        if (piece_length <= 0) {
+            throw std::runtime_error("Invalid piece length");
+        }
+        t_file.piece_length = static_cast<uint64_t>(piece_length);
+         #pragma endregion
 
         #pragma region 4
         const auto& pieces_str = info_dict.at("pieces").as<bencode::String>();
@@ -96,8 +100,11 @@ namespace torrent {
 
             for (const auto& file_value : info_dict.at("files").as<bencode::List>()) {
                 const auto& file_dict = file_value.as<bencode::Dict>();
-                int64_t length = file_dict.at("length").as<bencode::Integer>();
-                t_file.total_length += length;
+                auto length = file_dict.at("length").as<bencode::Integer>();
+                if (length <= 0) {
+                    throw std::runtime_error("Invalid file length");
+                }
+                t_file.total_length += static_cast<uint64_t>(length);
 
                 fs::path abs_path = t_file.name;
 
@@ -106,12 +113,15 @@ namespace torrent {
                 }
                 
 
-                t_file.files.push_back({abs_path.string(), length});
+                t_file.files.push_back({abs_path.string(), static_cast<uint64_t>(length)});
             }
         }
         #pragma endregion
 
-
+        if (t_file.total_length <= 0 || 
+            (t_file.total_length + t_file.piece_length - 1) / t_file.piece_length != t_file.piece_hashes.size()) {
+                throw std::runtime_error("Torrent empty or number of pieces is not correct");
+            }
 
         return t_file;
     }

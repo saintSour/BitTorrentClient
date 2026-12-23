@@ -11,7 +11,7 @@ namespace torrent {
 
     struct FileEntry {
         std::string path;
-        int64_t length = 0;
+        uint64_t length = 0;
     };
 
     struct TorrentFile {
@@ -19,8 +19,8 @@ namespace torrent {
         std::vector<std::string> announce_list;
 
         std::string name;
-        int64_t piece_length = 0;
-        int64_t total_length = 0;
+        uint64_t piece_length = 0;
+        uint64_t total_length = 0;
 
         std::vector<FileEntry> files;
 

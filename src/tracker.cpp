@@ -1,6 +1,6 @@
 #include "tracker.hpp"
+#include "utils.hpp"
 
-#include <concepts>
 #include <random>
 #include <boost/asio/experimental/awaitable_operators.hpp>
 #include <boost/asio/experimental/parallel_group.hpp>
@@ -13,24 +13,6 @@ using namespace std::chrono_literals;
 namespace torrent {
 
     namespace {
-
-        template <std::unsigned_integral T>
-        void write_big_end(uint8_t* ptr, T n) {
-            for (size_t i = 0; i < sizeof(T); i++) {
-                auto shift = (sizeof(T) - 1 - i) * 8;
-                ptr[i] = static_cast<uint8_t>((n >> shift) & 0xFF);
-            }
-        }
-
-        template <std::unsigned_integral T>
-        T read_big_end(const uint8_t* ptr) {
-            T result = 0;
-            for (size_t i = 0; i < sizeof(T); i++) {
-                auto shift = (sizeof(T) - 1 - i) * 8;
-                result |= static_cast<T>(ptr[i]) << shift;
-            }
-            return result;
-        }
 
         uint32_t trans_id_gen() {
             thread_local std::random_device rd;
@@ -73,17 +55,15 @@ namespace torrent {
         }
 
         asio::awaitable<size_t> recv_with_timeout(
-            asio::ip::udp::socket& socket, 
+            asio::ip::udp::socket& socket,
             asio::mutable_buffer buf, 
             std::chrono::seconds timeout
         ) {
             using namespace asio::experimental::awaitable_operators;
             asio::steady_timer timer(co_await asio::this_coro::executor, timeout);
-            asio::ip::udp::endpoint sender_ep;
 
-            auto res = co_await (socket.async_receive_from(
+            auto res = co_await (socket.async_receive(
                 buf,
-                sender_ep,
                 asio::as_tuple(asio::use_awaitable)
             ) || timer.async_wait(asio::as_tuple(asio::use_awaitable)));
 
@@ -93,10 +73,44 @@ namespace torrent {
 
             auto [ec, bytes] = std::get<0>(res);
             if (ec) {
-                throw std::runtime_error("Failed to receive packet " + ec.what());
+                throw std::runtime_error("Failed to receive packet " + ec.message());
             }
 
             co_return bytes;
+        }
+
+        asio::awaitable<std::size_t> send_and_recv_with_retry(
+            asio::ip::udp::socket& socket,
+            asio::const_buffer send_buf,
+            asio::mutable_buffer recv_buf,
+            size_t max_retries = 4,
+            std::chrono::seconds timeout = 3s
+        ) {
+            for (size_t attempt = 0; attempt < max_retries; ++attempt) {
+                co_await socket.async_send(
+                    send_buf,
+                    asio::use_awaitable
+                );
+
+                try {
+                    auto bytes_received = co_await recv_with_timeout(
+                        socket,
+                        recv_buf,
+                        timeout
+                    );
+
+                    co_return bytes_received;
+                } catch (const std::exception& ex) {
+                    std::cout << ex.what() << std::endl;
+                    if (attempt == max_retries - 1) {
+                        throw;
+                    }
+                }
+
+                timeout *= 2;
+            }
+
+            throw std::runtime_error("No retries performed");
         }
 
         boost::asio::awaitable<std::vector<Peer>> query_udp_tracker(
@@ -118,11 +132,8 @@ namespace torrent {
             }
 
             auto endpoint = end_p.begin()->endpoint();
-            socket.open(endpoint.protocol(), ec);
-
-            if (ec) {
-                throw std::runtime_error("Failed to open socket");
-            }
+            //socket.open(endpoint.protocol(), ec);
+            co_await socket.async_connect(endpoint, asio::use_awaitable);
 
             #pragma region networking
             std::array<uint8_t, 16> connect_req{};
@@ -132,20 +143,15 @@ namespace torrent {
             write_big_end(connect_req.data() + 8, uint32_t{0x0});
             write_big_end(connect_req.data() + 12, tx_id);
 
-            auto [sendcon_ec, sendcon_bytes] = co_await socket.async_send_to(
-                asio::buffer(connect_req),
-                endpoint,
-                asio::as_tuple(asio::use_awaitable)
-            );
-
-            if (sendcon_ec) {
-                throw std::runtime_error("Failed to send connection request");
-            }
-
             std::array<uint8_t, 1024> recv_buf{};
-            asio::ip::udp::endpoint sender_ep;
 
-            size_t recvconn_bytes = co_await recv_with_timeout(socket, asio::buffer(recv_buf), 3s);
+            size_t recvconn_bytes = co_await send_and_recv_with_retry(
+                socket,
+                asio::buffer(connect_req),
+                asio::buffer(recv_buf),
+                4,
+                3s
+            );
 
             if (recvconn_bytes < 16) {
                 throw std::runtime_error("Failed to receive connection answer");
@@ -158,8 +164,6 @@ namespace torrent {
             if (action != 0 || resp_tx_id != tx_id) {
                 throw std::runtime_error("action != 0 || resp_tx_id != tx_id");
             }
-            std::cout << connection_id << '\n';///////////////////////
-
 
             std::array<uint8_t, 98> announce_req{};
 
@@ -175,22 +179,18 @@ namespace torrent {
             write_big_end(announce_req.data() + 72, uint64_t{0x0});
             write_big_end(announce_req.data() + 80, uint32_t{0x2});
             write_big_end(announce_req.data() + 84, uint32_t{0x0});
-            write_big_end(announce_req.data() + 88, trans_id_gen());
+            write_big_end(announce_req.data() + 88, ann_tx_id);
             write_big_end(announce_req.data() + 92, uint32_t{0xFFFFFFFF});
             write_big_end(announce_req.data() + 96, uint16_t{6881});
             #pragma endregion
 
-            auto [sendann_ec, sendann_bytes] = co_await socket.async_send_to(
+            size_t recvann_bytes = co_await send_and_recv_with_retry(
+                socket,
                 asio::buffer(announce_req),
-                endpoint,
-                asio::as_tuple(asio::use_awaitable)
+                asio::buffer(recv_buf),
+                4,
+                3s
             );
-
-            if (sendann_ec) {
-                throw std::runtime_error("Failed to send announce request");
-            }
-
-            size_t recvann_bytes = co_await recv_with_timeout(socket, asio::buffer(recv_buf), 3s);
 
             if (recvann_bytes < 20 ) {
                 throw std::runtime_error("Failed to receive announce answer");
