@@ -38,6 +38,10 @@ namespace bencode
                 return res;
             }
 
+            bool eof() const {
+                return m_pos == m_data.size();
+            }
+
         private:
             Integer parse_int() {
                 m_pos++;
@@ -92,13 +96,17 @@ namespace bencode
                 std::string_view len_str = m_data.substr(m_pos, pos - m_pos);
                 size_t len = 0;
 
+                if (len_str.size() > 1 && len_str[0] == '0') {
+                    throw std::runtime_error("Bencode: leading zero in string length");
+                }
+
                 auto [ptr, ec] = std::from_chars(len_str.data(), len_str.data() + len_str.size(), len);
                 if (ec != std::errc() || ptr != len_str.data() + len_str.size()) {
                     throw std::runtime_error("2");////////////////////
                 }
 
                 m_pos = pos + 1;
-                if (m_pos > m_data.size() - len) {
+                if (len > m_data.size() - m_pos) {
                     throw std::runtime_error("3");////////////////////
                 }
 
@@ -134,7 +142,12 @@ namespace bencode
 
     Value decode(std::string_view input) {
         Parser parser(input);
-        return parser.parse();
+        Value result = parser.parse();
+        if (!parser.eof()) {
+            throw std::runtime_error("Bencode: trailing data after root");
+        }
+
+        return result;
     }
 
 } // namespace bencode

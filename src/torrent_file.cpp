@@ -91,7 +91,13 @@ namespace torrent {
 
         #pragma region 5
         if (auto it = info_dict.find("length"); it != info_dict.end()) {
-            t_file.total_length = it->second.as<bencode::Integer>();
+            auto total_length = it->second.as<bencode::Integer>();
+
+            if (total_length <= 0) {
+                throw std::runtime_error("Torrent file total length is corrupted");
+            }
+
+            t_file.total_length = total_length;
             t_file.files.push_back({ t_file.name, t_file.total_length});
         } else {
             if (auto files_it = info_dict.find("files"); files_it == info_dict.end()) {
