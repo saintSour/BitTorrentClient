@@ -61,6 +61,7 @@ namespace torrent {
                 reinterpret_cast<const char*>(data.data() + buf_offset),
                 static_cast<std::streamsize>(bytes_to_write)
             );
+            file.stream.flush();
 
             if (!file.stream) {
                 throw std::runtime_error("Failed to write piece to disk");
