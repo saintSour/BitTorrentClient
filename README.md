@@ -1,29 +1,70 @@
-# CLientEcho
+# BitTorrentClient
 
-CLientEcho(CLecho) - Это простая программа отправляющая HTTP запрос на 80 порт любого сайта.
+A CLI BitTorrent client written from scratch in **C++20** to explore asynchronous networking with **Boost.Asio** coroutines and the BitTorrent protocol internals.
 
-## Как работать с ним
-Что бы работать с ним вам нужно иметь установленный boost и cmake.
-Дальше вы заходите в папку через консоль и прописывайте команды:
-```bash
-cmake -S . -B build
-cmake --build build
+[![Build & Test](https://github.com/saintSour/BitTorrentClient/actions/workflows/ci.yml/badge.svg)](https://github.com/saintSour/BitTorrentClient/actions/workflows/ci.yml)
+![C++20](https://img.shields.io/badge/C%2B%2B-20-blue.svg?logo=cplusplus)
+![CMake](https://img.shields.io/badge/CMake-3.23%2B-064F8C.svg?logo=cmake)
+![License](https://img.shields.io/github/license/saintSour/BitTorrentClient)
+
+
+---
+
+## What's Inside
+
+* **Bencode Parser:** Decodes `.torrent` metadata of arbitrary nesting depth. Keeps track of the raw `info` dictionary byte slice so the `info_hash` can be computed directly without re-encoding.
+* **Tracker Client:** Supports both HTTP/HTTPS and UDP trackers (BEP 3, BEP 15) with multi-tier `announce-list` deduplication.
+* **Peer Wire Protocol:** Handles peer handshakes, bitfield exchanges, and pipelined piece downloads asynchronously using `Boost.Asio` and C++20 coroutines (`co_await`).
+* **Storage & Verification:** Checks each downloaded piece against its SHA-1 hash via OpenSSL and maps piece offsets across multi-file torrent boundaries.
+* **Tests & CI:** Covered by GoogleTest unit tests and local TCP integration tests, running under `ASan` and `UBSan` on GitHub Actions.
+
+---
+
+## Project Structure
+
+```text
+├── .github/workflows/ # GitHub Actions CI pipeline
+├── include/           # Core library headers (torrent_core)
+├── src/               # Implementation of Bencode, trackers, peer sessions, storage, and CLI
+├── tests/             # Unit and integration tests (GoogleTest)
+├── CMakeLists.txt     # CMake build configuration
+├── CMakePresets.json  # Standardized build presets (debug, debug-asan, release)
+└── vcpkg.json         # Dependency manifest
 ```
-После вы заходите в созданную папку build, там же через консоль вы можете уже с ней работать
 
-## Примеры команд:
+---
 
-Это команда отправит обычный HTTP запрос
+## Getting Started
+
+### Prerequisites
+
+* A **C++20**-compliant compiler (GCC 11+, Clang 14+, or MSVC 2022)
+* **CMake 3.23+** and **Ninja**
+* **vcpkg** with the `VCPKG_ROOT` environment variable set
+
+### Build (Release)
+
 ```bash
-./CLecho example.com
+cmake --preset release
+cmake --build --preset release
 ```
-Что бы отправлять запрос например к /about вам надо:
+
+### Run Tests (Debug + ASan/UBSan)
+
 ```bash
-./CLecho example.com /about
+cmake --preset debug-asan
+cmake --build --preset debug-asan
+ctest --preset debug-asan
 ```
 
- 
- 
- 
-<img width="1080" height="748" alt="182ad969bc984f79ccc8fb73ae85deca" src="https://github.com/user-attachments/assets/335fdf6e-6993-4caa-8a79-2051e27864ee" />
+### Usage
 
+```bash
+./build/release/mytorrent path/to/file.torrent
+```
+
+---
+
+## License
+
+This project is licensed under the terms of the [LICENSE](LICENSE) file.
