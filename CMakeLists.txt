@@ -35,6 +35,7 @@ set(CORE_SOURCES
     src/piece_manager.cpp
     src/torrent_file.cpp
     src/tracker.cpp
+    src/torrent_client.cpp
 )
 
 #################################
