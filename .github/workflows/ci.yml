@@ -6,6 +6,10 @@ on:
   pull_request:
     branches: [ main, develop ]
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   UBSAN_OPTIONS: halt_on_error=1:print_stacktrace=1
   ASAN_OPTIONS: detect_leaks=1
@@ -23,8 +27,6 @@ jobs:
 
       - name: Setup vcpkg and cache dependencies
         uses: lukka/run-vcpkg@v11
-        with:
-          vcpkgGitCommitId: '2024.11.16'
 
       - name: Configure (Debug + ASan/UBSan)
         run: cmake --preset debug-asan
