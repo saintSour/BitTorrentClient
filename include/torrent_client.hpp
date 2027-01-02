@@ -11,18 +11,12 @@
 #include <queue>
 #include <array>
 #include <cstdint>
+#include <functional>
 
 namespace torrent {
 
 class TorrentClient {
 public:
-    struct ClientConfig {
-        std::filesystem::path torrent_path;
-        std::filesystem::path output_dir = "./downloads";
-        size_t max_peers = 30;
-        uint16_t port = 6881;
-    };
-
     struct ProgressStats {
         size_t total_pieces = 0;
         size_t downloaded_pieces = 0;
@@ -30,6 +24,15 @@ public:
         size_t downloaded_bytes = 0;
         size_t active_peers = 0;
         size_t known_peers = 0;
+    };
+
+    struct ClientConfig {
+        std::filesystem::path torrent_path;
+        std::filesystem::path output_dir = "./downloads";
+        size_t max_peers = 30;
+        uint16_t port = 6881;
+
+        std::function<void(const ProgressStats&)> on_progress = nullptr;
     };
 
 
@@ -47,10 +50,13 @@ private:
     PieceManager m_pm;
     FileStorage m_f_storage;
     std::queue<Peer> m_peer_queue;
+    bool m_is_running = false;
 
     boost::asio::awaitable<void> peer_worker();
 
     boost::asio::awaitable<void> run_client();
+
+    boost::asio::awaitable<void> progress_loop();
 };
 
 } // namespace torrent

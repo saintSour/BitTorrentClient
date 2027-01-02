@@ -101,7 +101,7 @@ namespace torrent {
 
                     co_return bytes_received;
                 } catch (const std::exception& ex) {
-                    std::cout << ex.what() << std::endl;
+                    //std::cerr << ex.what() << std::endl;
                     if (attempt == max_retries - 1) {
                         throw;
                     }
@@ -264,9 +264,9 @@ namespace torrent {
 
                 all_peers.insert(all_peers.end(), results[i].begin(), results[i].end());
             } catch (const std::exception& ex) {
-                std::cout << active_urls[i] << ": " << ex.what() << std::endl;
+                //std::cerr << active_urls[i] << ": " << ex.what() << std::endl;
             } catch (...) {
-                std::cout << "UNDEFINED EXCEPTION" << std::endl;
+                //std::cerr << "UNDEFINED EXCEPTION" << std::endl;
             }
         }
 

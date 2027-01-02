@@ -82,11 +82,11 @@ boost::asio::awaitable<void> TorrentClient::peer_worker() {
                     m_progress_stats.downloaded_pieces += 1;
                     m_progress_stats.downloaded_bytes += data.size();
 
-                    std::cout << "Downloaded piece #" << *piece_idx << " from " << peer.ip << '\n';
+                    //std::cout << "Downloaded piece #" << *piece_idx << " from " << peer.ip << '\n';
 
                 } catch (const std::exception& inner_e) {
-                    std::cout << "Peer exception: IP: " << peer.ip << " " 
-                        << inner_e.what() << std::endl;
+                    //std::cout << "Peer exception: IP: " << peer.ip << " " 
+                    //    << inner_e.what() << std::endl;
 
                     m_pm.mark_failed(*piece_idx);
                     break;
@@ -94,7 +94,7 @@ boost::asio::awaitable<void> TorrentClient::peer_worker() {
             }
 
         } catch (const std::exception& e) {
-            std::cout << "Exception: " << e.what() << std::endl;
+            //std::cout << "Exception: " << e.what() << std::endl;
         }
     }
 }
@@ -107,10 +107,10 @@ boost::asio::awaitable<void> TorrentClient::run_client() {
     }
     m_progress_stats.known_peers = m_peer_queue.size();
 
-    std::cout << "Success! Peers received: " << m_peer_queue.size() << "\n";
-    for (size_t i = 0; i < std::min<size_t>(peers.size(), 10); ++i) {
-        std::cout << "  - " << peers[i].ip << ":" << peers[i].port << "\n";
-    }
+    //std::cout << "Success! Peers received: " << m_peer_queue.size() << "\n";
+    //for (size_t i = 0; i < std::min<size_t>(peers.size(), 10); ++i) {
+        //std::cout << "  - " << peers[i].ip << ":" << peers[i].port << "\n";
+    //}
 
     auto exec = co_await boost::asio::this_coro::executor;
     auto make_worker = [&]() {
@@ -129,6 +129,11 @@ boost::asio::awaitable<void> TorrentClient::run_client() {
         m_peer_queue.size()
     );
 
+    m_is_running = true;
+    if (m_client_config.on_progress) {
+        boost::asio::co_spawn(exec, progress_loop(), boost::asio::detached);
+    }
+
     for (size_t i = 0; i < workers_count; ++i) {
         tasks.push_back(make_worker());
     }
@@ -137,10 +142,37 @@ boost::asio::awaitable<void> TorrentClient::run_client() {
         std::move(tasks)
     ).async_wait(boost::asio::experimental::wait_for_all(), boost::asio::use_awaitable);
 
-    if (m_pm.is_complete()) {
-        std::cout << "Downloaded" << std::endl;
-    } else {
-        std::cout << "Not downloaded" << std::endl;
+    //if (m_pm.is_complete()) {
+    //    std::cout << "Downloaded" << std::endl;
+    //} else {
+    //    std::cout << "Not downloaded" << std::endl;
+    //}
+
+    m_is_running = false;
+}
+
+boost::asio::awaitable<void> TorrentClient::progress_loop() {
+    auto exec = co_await boost::asio::this_coro::executor;
+    boost::asio::steady_timer timer(exec);
+
+    while (m_is_running && !m_pm.is_complete()) {
+        if (m_client_config.on_progress) {
+            m_client_config.on_progress(m_progress_stats);
+        }
+
+        timer.expires_after(std::chrono::milliseconds(500));
+
+        auto [ec] = co_await timer.async_wait(
+            boost::asio::as_tuple(boost::asio::use_awaitable)
+        );
+
+        if (ec) {
+            break;
+        }
+    }
+
+     if (m_client_config.on_progress) {
+        m_client_config.on_progress(m_progress_stats);
     }
 }
 
